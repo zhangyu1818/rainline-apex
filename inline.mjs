@@ -9,11 +9,11 @@ for (const [tag, path] of file.matchAll(
     path.endsWith('.css') ? '<style>' + source + '</style>' : '<script type="module">' + js + '</script>',
   )
 }
-const assets = new Set(file.match(/\/assets\/[\w-]+\.(?:glb|png)/g))
-if (assets.size !== 4) throw Error('缺少场景资源')
+const assets = new Set(file.match(/\/assets\/[\w-]+\.(?:glb|png|mp3)/g))
+if (assets.size !== 6) throw Error('缺少场景资源')
 for (const path of assets) {
   const data = await readFile('dist' + path, 'base64')
-  const mime = path.endsWith('.png') ? 'image/png' : 'model/gltf-binary'
+  const mime = { png: 'image/png', mp3: 'audio/mpeg', glb: 'model/gltf-binary' }[path.split('.').at(-1)]
   file = file.replaceAll(path, () => 'data:' + mime + ';base64,' + data)
 }
 await writeFile('dist/Rainline-Apex.html', file)

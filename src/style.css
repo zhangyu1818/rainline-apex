@@ -56,6 +56,7 @@ span {
   margin-top: 1px;
 }
 nav {
+  position: relative;
   gap: 6px;
   pointer-events: auto;
 }
@@ -80,7 +81,7 @@ button:hover {
   background: #cee9ff30;
 }
 button:focus-visible {
-  outline: 2px solid #ffb268;
+  outline: 2px solid #fff;
 }
 .immersive {
   cursor: none;
@@ -113,5 +114,82 @@ button:focus-visible {
   footer,
   button {
     transition: none;
+  }
+}
+.sound {
+  display: flex;
+  align-items: center;
+}
+.sound .mix-toggle {
+  width: 24px;
+  margin-left: -4px;
+}
+.mix-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.sound .loading svg {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+footer.mixing {
+  padding-top: 142px;
+  background: linear-gradient(transparent, rgba(0, 9, 21, 0.82));
+}
+.mixer,
+.audio-error {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 12px;
+  font-size: 12px;
+  color: white;
+  text-shadow: 0 1px 4px #020817;
+  white-space: nowrap;
+}
+.mixer label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  letter-spacing: 0.08em;
+}
+.mixer input {
+  appearance: none;
+  width: 132px;
+  height: 32px;
+  margin: 0;
+  cursor: pointer;
+  background: linear-gradient(to right, white var(--level), #ffffff52 var(--level)) center / 100% 2px
+    no-repeat;
+  filter: drop-shadow(0 1px 3px #02081799);
+}
+.mixer input::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  background: white;
+  border-radius: 50%;
+}
+.mixer input::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  background: white;
+  border: none;
+  border-radius: 50%;
+}
+.mixer input:focus-visible {
+  outline: none;
+}
+.mixer input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px #ffffff52;
+}
+.mixer input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px #ffffff52;
+}
+@media (max-width: 360px) {
+  section svg {
+    display: none;
   }
 }
