@@ -1,0 +1,2 @@
+units("m")
+carrier = pipe(0.232,0.132,0.014) | cut(cyl(0.010,0.070,segs=10),at=[(0.209*cos(i*pi/10),0.209*sin(i*pi/10),0) for i in range(20)])

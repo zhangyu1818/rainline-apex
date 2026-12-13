@@ -1,0 +1,117 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  font:
+    14px/1.45 'PingFang SC',
+    'Hiragino Sans GB',
+    system-ui,
+    sans-serif;
+  color: #f5f9fa;
+  overflow: hidden;
+}
+main,
+#state {
+  position: fixed;
+  inset: 0;
+}
+#state:not([hidden]) {
+  display: grid;
+  place-items: center;
+  background: #081a2e;
+  color: #acdfed;
+  letter-spacing: 0.16em;
+}
+footer {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  padding: 64px max(env(safe-area-inset-right), 3.1vw, 16px) max(env(safe-area-inset-bottom), 4.6vh, 20px);
+  background: linear-gradient(transparent, rgba(0, 9, 21, 0.73));
+  transition: opacity 0.42s;
+}
+section,
+nav {
+  display: flex;
+  align-items: center;
+}
+section {
+  gap: 12px;
+  text-shadow: 0 2px 6px #020817;
+}
+strong {
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  font-size: 16px;
+}
+span {
+  display: block;
+  color: #c0d9e4;
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  margin-top: 1px;
+}
+nav {
+  gap: 6px;
+  pointer-events: auto;
+}
+button {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 44px;
+  border-radius: 12px;
+  color: #fff;
+  cursor: pointer;
+  font:
+    600 16px/1 'Helvetica Neue',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  filter: drop-shadow(0 1px 3px #0a182c);
+  transition: background 0.18s;
+}
+button:hover {
+  background: #cee9ff30;
+}
+button:focus-visible {
+  outline: 2px solid #ffb268;
+}
+.immersive {
+  cursor: none;
+}
+.immersive footer:not(:focus-within),
+.immersive footer:not(:has(:focus-visible)) {
+  opacity: 0;
+}
+.immersive footer:not(:has(:focus-visible)) nav {
+  pointer-events: none;
+}
+@media (max-width: 480px) {
+  nav {
+    gap: 0;
+  }
+  button {
+    width: 40px;
+  }
+  section {
+    gap: 7px;
+  }
+  section svg {
+    width: 37px;
+  }
+  strong {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  footer,
+  button {
+    transition: none;
+  }
+}

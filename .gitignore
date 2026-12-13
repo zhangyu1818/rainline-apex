@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+__pycache__/
+*.pyc
+*.blend[0-9]*
+*.mp4
+*.log
+.env*
+model/Rainline-07.blend
+model/Rainline-Cel.blend
+model/Rainline-Cel.png
