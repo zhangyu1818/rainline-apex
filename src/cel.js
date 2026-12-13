@@ -77,7 +77,7 @@ function hair([dark, shade, base, glint], n, front, nearHead, map) {
   return mix(colors, glint, shine.mul(0.91).max(tips))
 }
 
-export function celPaint(model, posture) {
+export function celPaint(model, posture, lights) {
   const riding = ridingPose(uniform(posture))
   const light = uniform(new T.Vector3(0.49, 0.77, 0.39).normalize())
   const tint = uniform(new T.Color())
@@ -97,7 +97,7 @@ export function celPaint(model, posture) {
     mat.roughnessMap = original.roughnessMap
     if (kind === 'lamp') {
       mat.colorNode = base
-        .mul(name === 'Starlight' ? 1.02 : name === 'Arc white' ? 4.2 : 2.3)
+        .mul(name === 'Hot filament' ? lights.brake.mul(4.2).add(2.85) : name === 'Arc white' ? 5.1 : 1.02)
         .mul(texture(mat.normalMap).b.mul(0.15).add(0.85))
       return mat
     }

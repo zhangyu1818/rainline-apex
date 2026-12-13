@@ -188,6 +188,8 @@ export function districts(scene, post, surfaces, textures) {
   glowMat = backdrop('Enamel signs', normalMap, true)
   const architectural = backdrop('Painted steel', surfaces.Gunmetal, false, textures.metal, progress)
   const tiles = []
+  const pylons = []
+  const lamps = []
   const detail = structures(surfaces, textures, progress)
   const train = express(surfaces, textures)
   scene.add(train)
@@ -202,10 +204,11 @@ export function districts(scene, post, surfaces, textures) {
     group.add(setting)
     const [box, finish] = parts(setting)
     if (zone === 2) setting.position.z = -1.018
-    rails(group, zone)
+    rails(group, zone, 12 * i - 3.7)
     detail(group, setting, i, zone)
     architecture(setting, i, zone, architectural, glowMat)
     if (zone !== 2 && zone !== 4 && (zone !== 1 || i % 2 === 0)) {
+      pylons.push(group)
       const p = post.clone()
       p.position.set(0, 0.241, -4.56)
       box(0, 0.083, -4.558, 0.52, 0.319, 0.592, steel)
@@ -255,6 +258,8 @@ export function districts(scene, post, surfaces, textures) {
     sky.lerpColors(a[1], b[1], t)
     train.position.set(40 - (distance - 366) * 0.228, -1.009, -5.58)
     train.visible = Math.abs(train.position.x - 20) < 35
-    return { accent, sky, zone }
+    lamps.length = 0
+    for (const tile of pylons) if (Math.abs(tile.position.x) < 18) lamps.push(tile.position.x)
+    return { accent, sky, zone, lamps }
   }
 }

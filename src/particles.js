@@ -1,26 +1,36 @@
-import { curvature, distance } from './route'
+import { positionWorld } from 'three/tsl'
+import { distance, path } from './route'
 import * as T from 'three/webgpu'
 import { rng, paint } from './paint'
 
-function streaks(scene, count, color, opacity) {
+function writer(buffer, bend) {
+  const p = new T.Vector3()
+  return (i, x, y, z) => {
+    bend.place(p.set(x, y, z))
+    buffer.setXYZ(i, p.x, p.y, p.z)
+  }
+}
+
+function streaks(scene, count, color, opacity, lighting) {
   const geometry = new T.BufferGeometry()
   const positions = new T.BufferAttribute(new Float32Array(count * 6), 3)
   positions.setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('position', positions)
-  const material = new T.LineBasicMaterial({
+  const material = new T.LineBasicNodeMaterial({
     color,
     transparent: true,
     opacity,
     blending: T.AdditiveBlending,
     depthWrite: false,
   })
+  if (lighting) material.colorNode = lighting(positionWorld)
   const mesh = new T.LineSegments(geometry, material)
   mesh.frustumCulled = false
   scene.add(mesh)
   return { positions, mesh }
 }
 
-function ribbon(scene, side, width, color, alpha) {
+function ribbon(scene, side, width, color, alpha, brake) {
   const geo = new T.BufferGeometry(),
     n = 36
   const pos = new T.BufferAttribute(new Float32Array((n + 1) * 6), 3)
@@ -48,20 +58,19 @@ function ribbon(scene, side, width, color, alpha) {
   mesh.frustumCulled = false
   scene.add(mesh)
   return function (history) {
+    mat.opacity = alpha * (0.72 + 0.48 * brake.value)
     for (let j = 0; j <= n; j++) {
       const p = j / n
-      const pt = history[j]
-      const z = pt.z + side * 0.096
-      const y = pt.y + side * 0.004
+      const { x, y, z } = history[j][side]
       const h = width * (1 - p)
-      pos.setXYZ(j * 2, pt.x, y - h, z)
-      pos.setXYZ(j * 2 + 1, pt.x, y + h, z)
+      pos.setXYZ(j * 2, x, y - h, z)
+      pos.setXYZ(j * 2 + 1, x, y + h, z)
     }
     pos.needsUpdate = true
   }
 }
 
-function velocityStrokes(scene, rand) {
+function velocityStrokes(scene, rand, bend) {
   const n = 95
   const geometry = new T.BufferGeometry()
   const position = new T.BufferAttribute(new Float32Array(9 * n), 3)
@@ -99,22 +108,24 @@ function velocityStrokes(scene, rand) {
   const mesh = new T.Mesh(geometry, material)
   mesh.frustumCulled = false
   scene.add(mesh)
+  const write = writer(position, bend)
   return (d, speed) => {
     for (let i = 0; i < n; i++) {
       const [offset, z, y, len, h] = specs[i]
       const x = T.MathUtils.euclideanModulo(24 * offset - d, 24) - 12
       const width = (len * speed) / 29
-      position.setXYZ(3 * i, x, y, z)
-      position.setXYZ(3 * i + 1, x - width, y, z)
-      position.setXYZ(3 * i + 2, x - 0.13 * width, y + h, z + h * 0.88)
+      write(3 * i, x, y, z)
+      write(3 * i + 1, x - width, y, z)
+      write(3 * i + 2, x - 0.13 * width, y + h, z + h * 0.88)
     }
     position.needsUpdate = true
   }
 }
 
-function puddleSpray(scene, pits) {
+function puddleSpray(scene, pits, bend) {
   const rand = rng(4471)
   const { mesh, positions } = streaks(scene, 126, 0xade7ff, 0.728)
+  const write = writer(positions, bend)
   const drops = Array.from({ length: 126 }, (_, i) => ({
     axle: i % 2 ? 0.77625 : -0.7575,
     offset: (rand() - 0.5) * 0.74,
@@ -133,36 +144,32 @@ function puddleSpray(scene, pits) {
       const age = (drop.axle - dx) / speed
       const y = age * (drop.rise - 4.905 * age)
       if (age < 0 || y < 0) {
-        positions.setXYZ(j * 2, 0, -2, 0)
-        positions.setXYZ(j * 2 + 1, 0, -2, 0)
+        write(j * 2, 0, -2, 0)
+        write(j * 2 + 1, 0, -2, 0)
         continue
       }
       const x = dx - drop.drag * age
       const z = hit.z + drop.side * (age + 0.014)
       const dt = drop.length
-      positions.setXYZ(j * 2, x, y + 0.022, z)
-      positions.setXYZ(
-        j * 2 + 1,
-        x + drop.drag * dt,
-        y + 0.022 - (drop.rise - 9.81 * age) * dt,
-        z - drop.side * dt,
-      )
+      write(j * 2, x, y + 0.022, z)
+      write(j * 2 + 1, x + drop.drag * dt, y + 0.022 - (drop.rise - 9.81 * age) * dt, z - drop.side * dt)
     }
     positions.needsUpdate = true
   }
 }
 
-export function motion(scene, pits, tailAt) {
-  const history = Array.from({ length: 37 }, () => new T.Vector3())
-  const splash = puddleSpray(scene, pits)
+export function motion(scene, pits, chassisAt, bend, lights) {
+  const history = Array.from({ length: 37 }, () => [new T.Vector3(), new T.Vector3()])
+  const splash = puddleSpray(scene, pits, bend)
   const rand = rng(321)
-  const streak = velocityStrokes(scene, rng(725))
-  const { positions: rain, mesh: fall } = streaks(scene, 940, 0x94c9f3, 0.168)
-  const { positions: spray } = streaks(scene, 260, 0xb8dcff, 0.47)
+  const streak = velocityStrokes(scene, rng(725), bend)
+  const { positions: rain, mesh: fall } = streaks(scene, 1150, 0x94c9f3, 0.168, lights.rain)
+  const { positions: spray, mesh: plume } = streaks(scene, 260, 0xb8dcff, 0.47)
+  const write = writer(spray, bend)
   const specs = Array.from({ length: rain.count / 2 }, () => [rand(), rand(), rand(), rand()])
-  const ribbons = [-1, 1].flatMap((s) => [
-    ribbon(scene, s, 0.013, new T.Color(5, 0.12, 0.019), 0.96),
-    ribbon(scene, s, 0.065, new T.Color(1, 0.008, 0.005), 0.388),
+  const ribbons = [0, 1].flatMap((s) => [
+    ribbon(scene, s, 0.009, new T.Color(3.87, 0.116, 0.089), 0.93, lights.brake),
+    ribbon(scene, s, 0.047, new T.Color(1, 0.01, 0.026), 0.42, lights.brake),
   ])
   const glow = paint(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
@@ -177,10 +184,10 @@ export function motion(scene, pits, tailAt) {
     c.fillStyle = g
     c.fillRect(0, 0, 128, 128)
   })
-  function lamp(color, x, y, map = glow) {
+  function lamp(color, x, y) {
     const material = new T.SpriteMaterial({
       color,
-      map,
+      map: glow,
       depthWrite: false,
       blending: T.AdditiveBlending,
       transparent: true,
@@ -190,47 +197,39 @@ export function motion(scene, pits, tailAt) {
     scene.add(sprite)
     return sprite
   }
-  const rear = lamp(new T.Color(2, 0.039, 0.018), 1.088, 0.486)
-  const front = lamp(new T.Color(0.26, 0.738, 1.13), 0.786, 0.564)
-  const flares = paint(256, 256, (c) => {
-    c.fillStyle = '#ffffff'
-    c.translate(128, 128)
-    for (let i = 0; i < 4; i++) {
-      c.beginPath()
-      c.moveTo(-9, 0)
-      c.quadraticCurveTo(-2, 6, 0, i % 2 ? 126 : 63)
-      c.quadraticCurveTo(2, 6, 9, 0)
-      c.closePath()
-      c.fill()
-      c.rotate(Math.PI * 0.5)
-    }
-  })
-  const star = lamp(new T.Color(1, 1.7, 2.09), 0.84, 0.74, flares)
-  star.material.rotation = 0.24
-  const ruby = lamp(new T.Color(2.14, 0.82, 0.43), 0.51, 0.42, flares)
-  ruby.material.rotation = -0.36
-  const mist = lamp(new T.Color(0.19, 0.085, 0.09), 1.46, 0.361)
+  const rear = lamp(new T.Color(1.45, 0.022, 0.017), 0.91, 0.66)
+  const front = lamp(new T.Color(0.325, 0.718, 1.18), 0.682, 0.518)
+  const star = lamp(new T.Color(0.64, 1.14, 1.69), 1.17, 0.056)
+  const ruby = lamp(new T.Color(2.03, 0.099, 0.078), 0.97, 0.058)
+  const mist = lamp(new T.Color(0.227, 0.038, 0.056), 1.1, 0.349)
   const fract = (x) => x - Math.floor(x)
-  return function (t, d, model, path, velocity) {
+  return function (t, d, model, velocity) {
     streak(d, velocity)
     splash(d, velocity)
     const cover = T.MathUtils.smoothstep(d, 659, 666) - T.MathUtils.smoothstep(d, 1043, 1050)
     fall.material.opacity = 0.24 * (1 - cover)
-    const tail = rear.position.set(-1.131, 0.906, 0).applyMatrix4(model.matrixWorld)
-    front.position.set(1.146, 0.794, 0.061).applyMatrix4(model.matrixWorld)
+    const brake = lights.brake.value
+    rear.position.copy(lights.tail.value)
+    front.position.copy(lights.head.value)
     star.position.copy(front.position)
-    ruby.position.copy(tail)
-    star.material.opacity = 0.63 + 0.25 * Math.sin(((t * Math.PI) / 30) * 23)
-    ruby.material.opacity = 0.45 + 0.26 * Math.cos(((t * Math.PI) / 30) * 43)
-    mist.position.set(-1.161, 0.115, 0.04).applyMatrix4(model.matrixWorld)
-    history[0].copy(tail)
-    const bend = curvature(d) * 0.5
-    for (let j = 1; j < history.length; j++) {
-      const past = t - (j / 36) * (0.16 + 4.4 / velocity)
+    ruby.position.copy(rear.position)
+    star.material.opacity = 0.693
+    ruby.material.opacity = 0.45 + 0.5 * brake
+    rear.material.opacity = 0.685 + 0.315 * brake
+    mist.position.set(-1.296, 0.154, 0.04).applyMatrix4(model.matrixWorld)
+    mist.material.opacity = 0.55 + 0.42 * brake
+    plume.material.color.setRGB(1.52 + brake, 0.31, 0.475)
+    for (let j = 0; j < history.length; j++) {
+      const past = t - (j / (history.length - 1)) * (0.106 + 1.55 / velocity)
       const shift = d - distance(past)
-      const p = tailAt(past, history[j])
-      p.x -= shift
-      p.z += bend * shift * (shift + 2.262)
+      const matrix = j === 0 ? model.matrixWorld : chassisAt(past)
+      for (let side = 0; side < 2; side++) {
+        const p = history[j][side].copy(lights.tailMount)
+        p.z = side === 0 ? -0.105 : 0.105
+        p.applyMatrix4(matrix)
+        p.x -= shift
+        bend.place(p, -shift)
+      }
     }
     for (const r of ribbons) r(history)
     for (let i = 0; i < specs.length; i++) {
@@ -247,8 +246,8 @@ export function motion(scene, pits, tailAt) {
         const xx = -0.795 - travel
         const yy = 0.018 + (1 - age) * age * (0.14 + 1.21 * q)
         const zz = path(t - travel / velocity) + (a - 0.5) * (0.252 + travel * 0.519)
-        spray.setXYZ(i * 2, xx, yy, zz)
-        spray.setXYZ(i * 2 + 1, xx + 0.115 * q, yy + 0.016 * (age - 0.5), zz)
+        write(i * 2, xx, yy, zz)
+        write(i * 2 + 1, xx + 0.115 * q, yy + 0.016 * (age - 0.5), zz)
       }
     }
     rain.needsUpdate = true

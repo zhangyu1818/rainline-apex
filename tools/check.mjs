@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { Object3D, Vector3 } from 'three/webgpu'
+import { course } from '../src/bend.js'
 import { pavement } from '../src/pavement.js'
 import { rollMotion } from '../src/roll.js'
-import { path, distance, speed, bank, length, curvature, heading } from '../src/route.js'
-import { solveRide } from '../src/suspension.js'
+import { path, distance, speed, bank, length, bearing, curvature, heading } from '../src/route.js'
+import { solveRide, suspension } from '../src/suspension.js'
 
 const bin = readFileSync('model/Rainline-07.glb')
 const gltf = JSON.parse(bin.toString('utf8', 20, 20 + bin.readUInt32LE(12)))
@@ -12,6 +14,7 @@ for (const material of gltf.materials) {
   assert(material.normalTexture, material.name)
   assert(inks[material.name], material.name)
 }
+const model = new Object3D()
 for (const name of [
   'FrontSlider',
   'FrontRotor',
@@ -22,13 +25,19 @@ for (const name of [
   'Rider',
   'Hair',
 ]) {
-  assert(
-    gltf.nodes.some((n) => n.name === name && n.children?.length),
-    name,
-  )
+  const node = gltf.nodes.find((n) => n.name === name)
+  assert(node?.children?.length, name)
+  const part = new Object3D()
+  part.name = name
+  if (node.translation) part.position.fromArray(node.translation)
+  model.add(part)
 }
 const { heightAt, pits } = pavement()
 const ride = solveRide(heightAt)
+const mount = suspension(model, heightAt)
+const helmet = model.getObjectByName('Helmet')
+const headPosition = new Vector3()
+const road = course()
 const roll = rollMotion()
 assert.deepEqual(roll(60).slice(), roll(0))
 for (const fn of [path, speed, heading, bank]) assert(Math.abs(fn(60) - fn(0)) < 1e-9)
@@ -68,7 +77,24 @@ for (let i = 0; i <= 60 * 480; i++) {
       }
     }
   }
-  if (Math.abs(lean) > (25 * Math.PI) / 180) cornerTime += 1 / 480
+  const d = distance(t)
+  const k = curvature(d)
+  assert(Math.abs((bearing(d + 0.01) - bearing(d - 0.01)) / 0.02 - k) < 1e-8)
+  if (Math.abs(lean) > (25 * Math.PI) / 180) {
+    cornerTime += 1 / 480
+    const drift = path(t + 1 / 480) - path(t - 1 / 480)
+    assert(lean * k > 0 && lean * drift > 0, `过弯时向外横移 ${t}`)
+    if (i % 8 === 0) {
+      mount(t)
+      helmet.getWorldPosition(headPosition)
+      road.update(d)
+      const ahead = road.place(new Vector3(6, 0, 0))
+      const dz = headPosition.z - model.position.z
+      const roll = model.rotation.x
+      assert(roll * dz > 0 && roll * ahead.z > 0 && roll * drift > 0, `车身、头盔或道路方向冲突 ${t}`)
+      assert(model.matrix.equals(mount.chassisAt(t)), `灯轨与车架不一致 ${t}`)
+    }
+  }
   if (path(t) * lastLane < -0.4) {
     changes++
     lastLane *= -1
@@ -86,17 +112,18 @@ for (let i = 0; i <= 60 * 480; i++) {
   maxPitch = Math.max(Math.abs(pitch), maxPitch)
   assert(Math.abs(front) < 0.1 && Math.abs(rear) < 0.1)
 }
+road.dispose()
 for (const hole of pits) {
   assert(Math.abs(distance(hole.t) - hole.s) < 1e-6)
   assert(Math.abs(path(hole.t) - hole.z) < hole.rz)
   assert(heightAt(hole.s, hole.z) < heightAt(hole.s - 2.4, hole.z))
 }
 assert(high - low > 0.01 && maxPitch > 0.002)
-assert.equal(changes, 14)
-assert(left < -0.65 && right > 0.68 && cornerTime > 12)
+assert.equal(changes, 12)
+assert(left < -0.65 && right > 0.68 && cornerTime > 18)
 assert(lowSpeed > 29 && highSpeed > 46 && highSpeed < 48)
 assert(peakTime[0] < peakTime[1] && peakTime[1] < peakTime[2] && peakTime[2] < peakTime[3])
-console.log('已验证材质、关节、路面连续性、左右压弯、骑手动作时差和整圈悬挂响应')
+console.log('已验证材质、关节、路面连续性、弯向、车身与骑手侧倾、灯轨位置、骑手动作时差和整圈悬挂响应')
 console.log(
   '车速 km/h',
   lowSpeed * 3.6,

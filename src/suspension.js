@@ -121,17 +121,20 @@ export function suspension(model, heightAt, posture = new T.Vector4()) {
   strut.rotation.z = rest
   const helmet = model.getObjectByName('Helmet')
   const restHead = helmet.position.clone()
+  function chassis(target, t, lean, yaw, h, pitch) {
+    const frontLift = tyreLift(f0.y, 0.08355, lean)
+    const rearLift = tyreLift(r0.y, 0.12055, lean)
+    const side = (frontLift + rearLift) * 0.5
+    const correction = (frontLift - rearLift) / (1.534 * cos(lean))
+    target.position.set(0, h + side + 0.0004, path(t))
+    target.rotation.set(lean, yaw, pitch + correction, 'YXZ')
+  }
   function pose(t) {
     const elapsed = (t * PI) / 30
     const [lean, hips, shoulders, neck, tuck, steer] = roll(t)
     const yaw = heading(t)
     const [h, pitch, seat, f, b, riderAcceleration] = ride(t)
-    const frontLift = tyreLift(f0.y, 0.08355, lean)
-    const rearLift = tyreLift(r0.y, 0.12055, lean)
-    const side = (frontLift + rearLift) * 0.5
-    const correction = (frontLift - rearLift) / (1.534 * cos(lean))
-    model.position.set(0, h + side + 0.0004, path(t))
-    model.rotation.set(lean, yaw, pitch + correction, 'YXZ')
+    chassis(model, t, lean, yaw, h, pitch)
     const travel = f / cos(lean)
     front.position.set(f0.x - 0.421 * travel, f0.y + travel, 0)
     fork.position.copy(front.position)
@@ -159,17 +162,12 @@ export function suspension(model, heightAt, posture = new T.Vector4()) {
     helmet.rotation.z = 0.051 + 0.018 * cos(elapsed * 6) - flex * 0.54 - 0.046 * tuck
     return riderAcceleration
   }
-  pose.tailAt = (t, point) => {
-    const lean = roll(t)[0]
+  const history = new T.Object3D()
+  pose.chassisAt = (t) => {
     const [h, pitch] = ride(t)
-    const yaw = heading(t)
-    const lift = 0.5 * (tyreLift(f0.y, 0.08355, lean) + tyreLift(r0.y, 0.12055, lean))
-    const y = 0.906 * cos(pitch) - 1.131 * sin(pitch)
-    return point.set(
-      -1.131 * cos(pitch) - 0.906 * sin(pitch),
-      h + lift + 0.0004 + y * cos(lean),
-      path(t) + y * sin(lean) * cos(yaw) + 1.131 * sin(yaw),
-    )
+    chassis(history, t, roll(t)[0], heading(t), h, pitch)
+    history.updateMatrix()
+    return history.matrix
   }
   return pose
 }

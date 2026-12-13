@@ -63,7 +63,7 @@ export function markings() {
         )
       for (const s of [-1, 1]) {
         line(0, s * 3.51, 48, 0.43, '#00009e')
-        line(0, s * 3.16, 48, 0.09, s > 0 ? '#f72' : '#ddd')
+        line(0, s * 3.16, 48, 0.105, s > 0 ? '#f72' : '#ddd')
         line(0, s * 3.03, 48, 0.027, s > 0 ? '#f72' : '#ddd')
         for (let i = 0; i < 48; i += 0.5) {
           line(i, 3.64 * s, 0.007, 0.235, '#6e6e6e')
@@ -75,7 +75,7 @@ export function markings() {
         }
       }
       for (let i = 0; i < 48; i += 4) {
-        line(i + 0.7, 0, 1.75, 0.105, '#e6e6e6')
+        line(i + 0.7, 0, 2.08, 0.122, '#e6e6e6')
         line(i + 2.89, 0, 0.08, 0.073, '#ffe7aa')
       }
       for (let i = 0; i < 48; i += 12) {

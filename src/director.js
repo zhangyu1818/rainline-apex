@@ -1,3 +1,4 @@
+import { lighting } from './lighting'
 import { course } from './bend'
 import { celPaint } from './cel'
 import { drawLines } from './ink'
@@ -12,7 +13,7 @@ import { pavement } from './pavement'
 import { suspension } from './suspension'
 import { roadway } from './asphalt'
 import { districts } from './districts'
-import { path, distance as traveled, speed, length, curvature } from './route'
+import { distance as traveled, speed, length, bearing } from './route'
 import { motion } from './particles'
 
 const { cos, sin, PI } = Math
@@ -20,7 +21,7 @@ const omega = (PI * 2) / 60
 const focus = new T.Vector3()
 const view = new T.Vector3()
 const size = new T.Vector2()
-function lens(gl, scene, camera) {
+function lens(gl, scene, camera, lights) {
   const pipeline = new T.RenderPipeline(gl)
   const world = pass(scene, camera, { samples: 4 })
   const frame = world.getTextureNode()
@@ -52,7 +53,8 @@ function lens(gl, scene, camera) {
   const lit = mix(paint, miniature.rgb, defocus.mul(0.175).mul(rider.oneMinus())).mul(
     ambient.r.mul(0.34).add(0.66),
   )
-  const grading = mix(lit, ink, opacity).add(glare.rgb).mul(shade).mul(0.96).add(0.001)
+  const scatter = lights.volume(distance)
+  const grading = mix(lit, ink, opacity).add(scatter).add(glare.rgb).mul(shade).mul(0.96).add(0.001)
   pipeline.outputColorTransform = false
   pipeline.outputNode = fxaa(renderOutput(vec4(grading, 1)))
   return {
@@ -95,7 +97,8 @@ export function director(gl, scene, camera, model, textures) {
   const bend = course()
   const posture = new T.Vector4()
   const terrain = pavement()
-  const road = roadway(reflection.texture, terrain, textures.road, bend)
+  const lights = lighting(bend)
+  const road = roadway(reflection.texture, terrain, textures.road, bend, lights)
   scene.add(road.mesh)
   model.traverse((obj) => {
     obj.layers.enable(1)
@@ -109,14 +112,14 @@ export function director(gl, scene, camera, model, textures) {
   model.traverse((o) => {
     if (o.material) surfaces[o.material.name] = o.material.normalMap
   })
-  const cel = celPaint(model, posture)
+  const cel = celPaint(model, posture, lights)
   post.removeFromParent()
   const city = districts(scene, post, surfaces, textures)
   bend.apply(scene)
-  const glass = lens(gl, scene, camera)
+  const glass = lens(gl, scene, camera, lights)
   const distance = 28
   const pose = suspension(model, terrain.heightAt, posture)
-  const rain = motion(scene, terrain.pits, pose.tailAt)
+  const rain = motion(scene, terrain.pits, pose.chassisAt, bend, lights)
   model.updateMatrixWorld(true)
   const hair = hairMotion(model, helmet, pose)
   let width = 0,
@@ -158,12 +161,11 @@ export function director(gl, scene, camera, model, textures) {
   function draw(t, shot = 0) {
     const elapsed = omega * t
     const d = traveled(t)
-    const k = curvature(d)
-    bend.bend.value = 0.5 * k
-    const azimuth = 0.621 + 0.063 * sin(2 * elapsed) + 0.015 * sin(5 * elapsed) + k * 10.6
+    bend.update(d)
+    const azimuth = 0.65 - bearing(d) + 0.012 * sin(2 * elapsed)
     const pitch = 0.709 + 0.041 * sin(3 * elapsed)
     const velocity = speed(t)
-    const { accent, sky, zone } = city(d)
+    const { accent, sky, zone, lamps } = city(d)
     hair(t)
     frameRoad(azimuth, pitch, shot)
     back.rotation.z = -d * rearRate - model.rotation.z
@@ -173,14 +175,13 @@ export function director(gl, scene, camera, model, textures) {
       return Math.max(amount, 1 - T.MathUtils.smoothstep(Math.abs(phase), 0.095, 1))
     }, 0)
     for (const lid of lids) lid.morphTargetInfluences[lid.morphTargetDictionary.Blink] = blink
-    const z = model.position.z
-    const yaw = model.rotation.y
-    const pulse = cos(((d + 3.7) * PI) / 6)
+    const pulse = lamps.reduce((level, x) => Math.max(level, Math.exp(-x * x * 0.19)), 0) * 2 - 1
     cel(accent, cos(elapsed * 14) * 0.76 + 0.24 * pulse, elapsed)
     scene.fog.color.copy(sky).multiplyScalar(0.16)
     scene.background.copy(sky).multiplyScalar(0.135)
-    rain(t, d, model, path, velocity)
-    road.update(d, z, yaw, azimuth, accent, sky, model.rotation.z, model.position.y, model.rotation.x)
+    lights.update(t, d, model, camera, width, height, lamps)
+    rain(t, d, model, velocity)
+    road.update(d, model, accent, sky, pitch, width, height)
     gl.setRenderTarget(reflection)
     gl.render(scene, mirrorCam)
     gl.setRenderTarget(null)
@@ -190,6 +191,7 @@ export function director(gl, scene, camera, model, textures) {
   function dispose() {
     glass.dispose()
     reflection.dispose()
+    bend.dispose()
     hair.dispose()
     road.dispose()
     const resources = new Set(Object.values(textures))

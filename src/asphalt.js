@@ -1,6 +1,10 @@
 import * as T from 'three/webgpu'
 import {
   attribute,
+  modelWorldMatrix,
+  positionGeometry,
+  varying,
+  vec4,
   normalWorldGeometry,
   dot,
   float,
@@ -20,17 +24,18 @@ import {
 import { markings, grit, puddles } from './paint'
 import { cut, steps } from './bands'
 
-export function roadway(reflection, terrain, aggregate, course) {
+export function roadway(reflection, terrain, aggregate, course, lights) {
   const progress = uniform(0),
     lane = uniform(0),
     leanOffset = uniform(0),
     lamp = uniform(new T.Color()),
     haze = uniform(new T.Color()),
-    skew = uniform(0.67),
     angle = uniform(0),
-    reach = uniform(1)
-  const x = positionWorld.x,
-    z = positionWorld.z.sub(x.pow2().mul(course.bend)),
+    texel = uniform(new T.Vector2()),
+    elevation = uniform(0)
+  const roadPoint = varying(modelWorldMatrix.mul(vec4(positionGeometry, 1)).xz)
+  const x = roadPoint.x,
+    z = roadPoint.y,
     s = x.add(progress)
   const v = z.div(6.5).add(0.5)
   const paint = markings()
@@ -63,18 +68,23 @@ export function roadway(reflection, terrain, aggregate, course) {
     .mul(0.069)
     .add(micro.y.mul(0.042).add(grade.y.mul(0.189)))
     .add(strokes.g.mul(0.027))
-  const uv = vec2(screenUV.x, screenUV.y.oneMinus()).add(
-    vec2(micro.x.mul(0.044).add(grade.x.mul(0.12)), wobble),
+  const ripple = vec2(micro.x.mul(0.049).add(grade.x.mul(0.28)), wobble.mul(1.96).add(grade.y.mul(0.36)))
+  const roughness = rough.mul(0.96).add(0.51).sub(wet.mul(0.54)).clamp(0.25, 1.5)
+  const uv = vec2(screenUV.x, screenUV.y.oneMinus().sub(positionWorld.y.mul(elevation))).add(
+    ripple.mul(texel).mul(roughness),
   )
-  const mirror = texture(reflection, uv).rgb
+  const spread = vec2(0.012, 0.061).mul(roughness).mul(texel)
+  const mirror = texture(reflection, uv)
+    .rgb.mul(0.42)
+    .add(texture(reflection, uv.add(spread)).rgb.mul(0.22))
+    .add(texture(reflection, uv.sub(spread)).rgb.mul(0.22))
+    .add(texture(reflection, uv.add(spread.mul(vec2(-1.53, 2.2)))).rgb.mul(0.07))
+    .add(texture(reflection, uv.sub(spread.mul(vec2(-1.53, 2.2)))).rgb.mul(0.07))
   const stripe = mark.r
   const grooves = max(0, mark.b.sub(mark.g))
   const pigment = mix(vec3(0.966, 0.254, 0.033), vec3(0.61, 0.823, 0.986), smoothstep(0.48, 0.806, mark.g))
-  const phase = s.add(skew.mul(z.add(2.21))).add(3.7)
-  const mod = abs(fract(phase.div(12).add(0.5)).sub(0.5)).mul(12)
+  const pool = lights.pool(positionWorld).mul(0.101)
   const broad = exp(z.add(1.3).pow2().mul(-0.098))
-  const light = mod.add(wobble.mul(6)).sub(fleck.mul(0.96)).add(z.add(1.3).abs().mul(0.225))
-  const pool = steps(light, float(0.204), float(0.076), float(0.005), 0.357, 1.57)
   const scratch = strokes.b.mul(0.231).add(strokes.g.mul(0.06)).add(strokes.r.mul(0.012))
   const wetTint = mix(vec3(0.008, 0.011, 0.047), vec3(0.022, 0.036, 0.094), wet)
   const shadowTint = haze.mul(wet.mul(0.036).add(0.012)).add(lamp.mul(strokes.r).mul(0.013))
@@ -91,14 +101,17 @@ export function roadway(reflection, terrain, aggregate, course) {
     .add(lamp.mul(scratch.add(pool).mul(broad)).mul(crater.mul(0.8).oneMinus()))
   const line = stripe
     .mul(pigment)
-    .mul(pool.mul(1.17).add(0.35))
+    .mul(pool.mul(1.17).add(0.465))
     .mul(n.r.mul(0.13).add(grain.mul(0.6)).add(0.917))
-  const luminance = mirror.r.max(mirror.g).max(mirror.b)
-  const wash = mirror.div(luminance.max(0.013))
-  const shimmer = steps(luminance, float(0.0), float(0.056), float(0.172), 0.157, 0.788)
-  const bounce = wash
-    .mul(shimmer)
-    .mul(wet.mul(0.26).add(fleck.mul(0.81)).add(0.18).add(crater.mul(0.66)).sub(rough.sub(0.68).mul(0.452)))
+  const reflectance = wet
+    .mul(0.174)
+    .add(0.061)
+    .add(fleck.mul(0.168))
+    .add(crater.mul(0.144))
+    .sub(rough.sub(0.66).mul(0.157))
+    .clamp(0.038, 0.46)
+    .mul(stripe.mul(0.81).oneMinus())
+  const bounce = mirror.div(mirror.mul(0.235).add(1)).mul(reflectance)
   const seam = smoothstep(2.99, 3.25, abs(z))
   const slot = abs(fract(s.div(1.5).add(0.5)).sub(0.5))
   const railGlow = cut(slot, 0.118).oneMinus().mul(seam).mul(0.202)
@@ -109,7 +122,6 @@ export function roadway(reflection, terrain, aggregate, course) {
     .mul(grain.add(0.54))
     .add(lamp.mul(rimLight.mul(0.14)))
   const surface = field
-    .add(bounce.mul(stripe.oneMinus()))
     .add(line.mul(depression.oneMinus()))
     .add(facet)
     .mul(grooves.mul(0.95).oneMinus())
@@ -131,24 +143,11 @@ export function roadway(reflection, terrain, aggregate, course) {
   const shadow = steps(contact, float(1), float(0.48), float(0.1), 0.254, 0.477)
     .mul(oval(-1.013, 0, 0.65, 0.31, -0.083).mul(0.97).oneMinus())
     .mul(oval(1.035, 0, 0.59, 0.274, -0.055).mul(0.97).oneMinus())
-  const along = x.div(reach)
-  const beamWidth = max(0.09, along.mul(0.223).sub(0.123))
-  const offset = l.sub(leanOffset.mul(0.738)).div(beamWidth)
-  const cone = offset
-    .abs()
-    .add(along.sub(2.68).abs().mul(0.161))
-    .add(max(0, along.sub(3.06)).mul(0.116))
-  const head = cut(x, 1.004).mul(cut(cone.sub(strokes.g.mul(0.14)), 1.13).oneMinus())
-  const hot = cut(cone.sub(fleck.mul(0.199)), 0.696).oneMinus()
-  const beam = vec3(0.097, 0.58, 1)
-    .mul(head)
-    .mul(hot.mul(0.255).add(0.143).add(strokes.b.mul(0.82)).add(strokes.g.mul(0.23)))
-  const tail = oval(-2.36, 0.076, 1.392, 0.421, 0.806).max(oval(-3.13, 0.064, 1.924, 0.076, 0.806))
-  const halo = steps(tail, float(0), float(0.109), float(0.421), 0.124, 0.524)
-  const red = vec3(1, 0.024, 0.014).mul(halo.add(tail.mul(fleck).mul(0.42)))
+  const sparkle = fleck.mul(0.55).add(chipped.mul(0.82)).add(stripe.mul(0.31)).add(0.88).clamp(0.23, 2.14)
+  const spill = lights.road(positionWorld, sparkle).mul(depression.mul(0.56).oneMinus())
   const material = new T.MeshBasicNodeMaterial({ fog: false })
   material.positionNode = course.deformed
-  material.colorNode = surface.add(beam.add(red).mul(depression.mul(0.56).oneMinus())).mul(shadow)
+  material.colorNode = surface.mul(shadow).add(spill).add(bounce)
   const { group: mesh, advance } = terrain.road(material)
   return {
     mesh,
@@ -157,16 +156,16 @@ export function roadway(reflection, terrain, aggregate, course) {
       brush.dispose()
       noise.dispose()
     },
-    update(d, bikeZ, yaw, azimuth, accent, sky, pitch, heave, lean) {
+    update(d, model, accent, sky, pitch, width, height) {
       advance(d)
       progress.value = d % 48
-      reach.value = 1 + pitch * 3.3 + heave * 0.62
-      leanOffset.value = Math.sin(lean)
-      lane.value = bikeZ
-      angle.value = yaw
+      texel.value.set(1 / width, 1 / height)
+      elevation.value = Math.cos(pitch) / height
+      leanOffset.value = Math.sin(model.rotation.x)
+      lane.value = model.position.z
+      angle.value = model.rotation.y
       lamp.value.copy(accent)
       haze.value.copy(sky)
-      skew.value = Math.tan(azimuth)
     },
   }
 }

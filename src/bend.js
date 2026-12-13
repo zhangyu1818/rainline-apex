@@ -1,24 +1,74 @@
+import { DataTexture, FloatType, RGBAFormat } from 'three/webgpu'
 import {
+  cameraPosition,
+  ivec2,
+  mix,
   modelWorldMatrix,
   modelWorldMatrixInverse,
   positionLocal,
+  positionWorld,
   smoothstep,
+  textureLoad,
   vec3,
   vec4,
-  uniform,
 } from 'three/tsl'
+import { bearing } from './route.js'
 
 export function course() {
-  const bend = uniform(0)
+  const radius = 48
+  const count = 2 * radius + 1
+  const samples = new Float32Array(4 * count)
+  const frames = new DataTexture(samples, count, 1, RGBAFormat, FloatType)
   const world = modelWorldMatrix.mul(vec4(positionLocal, 1))
-  const offset = vec4(0, 0, world.x.pow2().mul(bend), 0)
-  const deformed = positionLocal.add(modelWorldMatrixInverse.mul(offset).xyz)
+  const u = world.x.add(radius).clamp(0, count - 1)
+  const index = u.floor().min(count - 2)
+  const a = textureLoad(frames, ivec2(index, 0))
+  const b = textureLoad(frames, ivec2(index.add(1), 0))
+  const frame = mix(a, b, u.sub(index))
+  const offset = frame.xy.add(frame.zw.mul(world.z)).sub(world.xz)
+  const deformed = positionLocal.add(modelWorldMatrixInverse.mul(vec4(offset.x, 0, offset.y, 0)).xyz)
+  const aboveRoad = cameraPosition.y.greaterThan(0).or(positionWorld.y.greaterThan(0.005))
   function apply(root) {
     root.traverse((o) => {
-      if (o.material?.isNodeMaterial && o.material.pen < 0) o.material.positionNode = deformed
+      const mat = o.material
+      if (!mat?.isNodeMaterial || mat.pen === undefined || mat.pen >= 0) return
+      o.layers.enable(1)
+      mat.positionNode = deformed
+      mat.maskNode = aboveRoad
     })
   }
-  return { apply, deformed, bend }
+  function update(s) {
+    const base = bearing(s)
+    samples[4 * radius + 3] = 1
+    for (const sign of [-1, 1]) {
+      let x = 0,
+        z = 0
+      for (let j = 1; j <= radius; j++) {
+        const i = 4 * (radius + sign * j)
+        const angle = bearing(s + sign * j) - base
+        const cos = Math.cos(angle),
+          sin = Math.sin(angle)
+        x += sign * 0.5 * (cos + samples[i - 4 * sign + 3])
+        z += sign * 0.5 * (sin - samples[i - 4 * sign + 2])
+        samples[i] = x
+        samples[i + 1] = z
+        samples[i + 2] = -sin
+        samples[i + 3] = cos
+      }
+    }
+    frames.needsUpdate = true
+  }
+  function place(point, station = point.x) {
+    const u = station + radius
+    const i = Math.min(Math.floor(u), count - 2)
+    const f = u - i
+    const sample = (k) => samples[i * 4 + k] * (1 - f) + samples[i * 4 + k + 4] * f
+    const nx = sample(2),
+      nz = sample(3)
+    const dx = point.x - station
+    return point.set(sample(0) + point.z * nx + dx * nz, point.y, sample(1) + point.z * nz - dx * nx)
+  }
+  return { apply, deformed, update, place, dispose: () => frames.dispose() }
 }
 
 export function ridingPose(posture) {

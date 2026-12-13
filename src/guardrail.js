@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { texture, normalWorldGeometry, positionWorld, vec2, vec3, dot, mix, abs, fract } from 'three/tsl'
 import { cut, steps } from './bands'
 import { fascia } from './drawing'
+import { curvature } from './route'
+import { paint } from './paint'
 
 function finish(map, progress, steel) {
   const material = new T.MeshBasicNodeMaterial({ vertexColors: true })
@@ -48,7 +50,58 @@ function finish(map, progress, steel) {
   return material
 }
 
+function chevron(direction) {
+  const map = paint(384, 256, (c, w, h) => {
+    c.fillStyle = '#32435e'
+    c.fillRect(0, 0, w, h)
+    c.fillStyle = '#e7e8cf'
+    c.beginPath()
+    c.roundRect(5, 5, w - 10, h - 10, 15)
+    c.fill()
+    c.fillStyle = '#141c33'
+    c.beginPath()
+    c.roundRect(12, 12, w - 24, h - 24, 10)
+    c.fill()
+    c.translate(w / 2, h / 2)
+    c.scale(direction, 1)
+    c.fillStyle = '#ffb52d'
+    for (const x of [-157, -9]) {
+      c.beginPath()
+      c.moveTo(x, -97)
+      c.lineTo(x + 86, -97)
+      c.lineTo(x + 169, 0)
+      c.lineTo(x + 86, 97)
+      c.lineTo(x, 97)
+      c.lineTo(x + 84, 0)
+      c.fill()
+    }
+    c.fillStyle = '#c8cfcd'
+    for (const x of [-165, 165])
+      for (const y of [-102, 102]) {
+        c.beginPath()
+        c.arc(x, y, 5, 0, Math.PI * 2)
+        c.fill()
+      }
+  })
+  const sign = new T.MeshBasicNodeMaterial({ map })
+  sign.pen = -0.39
+  sign.colorNode = texture(map).rgb.mul(1.43)
+  const backing = new T.MeshBasicNodeMaterial({ color: 0x384b62 })
+  backing.pen = -0.772
+  const mount = new T.Group()
+  mount.add(new T.Mesh(new T.BoxGeometry(0.067, 0.56, 0.061), backing))
+  const plate = new T.Mesh(new T.BoxGeometry(0.747, 0.498, 0.048), backing)
+  plate.rotation.set(-0.215, -1.176, 0, 'YXZ')
+  plate.position.set(-0.048, 0.206, 0.013)
+  const face = new T.Mesh(new T.PlaneGeometry(0.74, 0.491), sign)
+  face.position.z = 0.025
+  plate.add(face)
+  mount.add(plate)
+  return mount
+}
+
 export function guardrails(textures, progress, streetScale) {
+  const signs = [chevron(-1), chevron(1)]
   const blocks = [[], [], []]
   const cube = new T.BoxGeometry()
   const long = new T.BoxGeometry(1, 1, 1, 10, 1, 1)
@@ -183,7 +236,14 @@ export function guardrails(textures, progress, streetScale) {
     m.pen = -0.18
     return m
   })
-  return function mount(group, zone) {
+  return function mount(group, zone, station) {
+    const turn = curvature(station + 3)
+    if (Math.abs(turn) > 0.00155) {
+      const marker = signs[turn > 0 ? 1 : 0].clone()
+      marker.position.set(3, 1.121, (-Math.sign(turn) * 3.558) / streetScale)
+      marker.scale.z = 1 / streetScale
+      group.add(marker)
+    }
     for (const [i, material] of [stone, zinc, lamps[zone]].entries()) {
       const piece = new T.Mesh(geometries[i], material)
       piece.name = ['Parapet', 'W-beam', 'Retroreflectors'][i]
